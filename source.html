@@ -12869,7 +12869,7 @@ window.REVIEWS = [{ name: "Islam B.", text: "طلبت مروحة تبريد PIVA
         i.readAsDataURL(t);
     }), we = async (t) => {
         try {
-            const e = await mn(t, 1400, .85), s = await (await fetch(e)).blob(), a = await j(fetch(Fo, { cache: "no-store" }), 12e3);
+            const e = await mn(t, 1400, .85), s = await (await fetch(e)).blob(), a = await j(fetch(Fo, { cache: "no-store", headers: { Authorization: "Bearer " + await et.currentUser.getIdToken() } }), 12e3);
             if (!a || !a.ok) {
                 throw new Error("cloudinary-sign");
             }
