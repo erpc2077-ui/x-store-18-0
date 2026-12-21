@@ -1,0 +1,163 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* المالك: حساب Firebase Authentication الوحيد (بريد/كلمة سر) */
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'admin@xstore18.com';
+    }
+
+    /* ---- المنتجات: الكل يقرأ، والمالك وحده يضيف/يعدّل/يحذف ---- */
+    match /xw_products/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      /* الزبون عند إتمام الطلب ينقص المخزون فقط (stock / colors) ولا يمس السعر ولا غيره */
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'colors'])
+        && request.resource.data.stock is number
+        && request.resource.data.stock >= 0
+        && request.resource.data.stock <= 1000000
+        && (!('colors' in request.resource.data) || request.resource.data.colors is list);
+    }
+
+    /* ---- طلبات المتجر: الزبون ينشئ فقط، والمالك وحده يقرأ ويعدّل ويحذف ---- */
+    match /xw_orders/{oid} {
+      allow create: if oid.matches('^(XS|LP)-[0-9]{5,12}$')
+        && request.resource.data.id == oid
+        && request.resource.data.status == 'new'
+        && request.resource.data.total is number
+        && request.resource.data.total >= 0
+        && request.resource.data.total <= 10000000
+        && request.resource.data.customer is map
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 100;
+      allow read, update, delete: if isAdmin();
+    }
+
+    /* ---- الإعدادات: الكل يقرأ (info, meta, categories)، والمالك وحده يكتب.
+          وثيقة admin (بصمة كلمة السر القديمة) للمالك فقط حتى قراءةً ---- */
+    match /xw_settings/{id} {
+      allow read: if id != 'admin' || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    /* ---- باب الطلبات الثلاثة في اليوم (كما كان) ---- */
+    match /xw_pcount/{hash} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if hash.matches('^[0-9a-f]{20}$')
+        && request.resource.data.keys().hasOnly(['n', 'at'])
+        && request.resource.data.n is int
+        && request.resource.data.n >= 1
+        && request.resource.data.n <= 100000;
+      allow update: if hash.matches('^[0-9a-f]{20}$')
+        && request.resource.data.keys().hasAll(['n', 'at'])
+        && request.resource.data.n is int
+        && request.resource.data.n >= resource.data.n
+        && request.resource.data.n <= 100000;
+      allow delete: if false;
+    }
+
+    match /xw_blocks/{hash} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if hash.matches('^[0-9a-f]{20}$')
+        && request.resource.data.keys().hasOnly(['until', 'at', 'ok', 'n', 'wilaya'])
+        && request.resource.data.until is int
+        && request.resource.data.until > 0
+        && request.resource.data.until <= request.time + 172800000
+        && request.resource.data.ok == 0;
+      allow update: if hash.matches('^[0-9a-f]{20}$')
+        && request.resource.data.ok == 1
+        && request.resource.data.until == 0
+        && request.resource.data.keys().hasAll(['until', 'ok']);
+      allow delete: if false;
+    }
+
+    /* ---- التقييمات (كما كان) ---- */
+    match /xw_reviews/{rid} {
+      allow read: if true;
+      allow create, update: if rid.matches('^[0-9a-f]{20}_[A-Za-z0-9_-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['n', 'p', 't', 'at'])
+        && request.resource.data.n is int
+        && request.resource.data.n >= 1
+        && request.resource.data.n <= 5
+        && request.resource.data.p is string
+        && request.resource.data.p.size() >= 1
+        && request.resource.data.p.size() <= 40
+        && request.resource.data.t is string
+        && request.resource.data.t.size() <= 400
+        && request.resource.data.at is int
+        && request.resource.data.at > 0;
+      /* المالك وحده يعدّل الرأي (نص، إخفاء h) أو يضيف رأياً يدوياً أو يحذف */
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /xw_ratingkeys/{hash} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if hash.matches('^[0-9a-f]{20}$')
+        && request.resource.data.keys().hasOnly(['at', 'for'])
+        && request.resource.data.at is int
+        && request.resource.data.for is string
+        && request.resource.data.for.size() <= 40;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /* الطلبات المتروكة: الزبون يكتب رقمه فقط، والمالك وحده يقرأ ويصنّف (st) ويحذف */
+    match /xw_leads/{id} {
+      allow create, update: if id.matches('^ld-[0-9]{9,15}-[A-Za-z0-9_-]{0,22}$')
+        && request.resource.data.keys().hasAll(['id', 'phone'])
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 15;
+      allow read, write: if isAdmin();
+    }
+
+    /* ==================== جديد: صفحات الهبوط ==================== */
+
+    /* الصفحات: الزبون يقرأ، والمالك فقط يكتب */
+    match /xw_landing/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    /* طلبيات صفحات الهبوط: الزبون ينشئ فقط، والمالك وحده يقرأ ويعدّل ويحذف */
+    match /xw_landing_orders/{oid} {
+      allow create: if oid.matches('^LP-[0-9]{5,12}$')
+        && request.resource.data.id == oid
+        && request.resource.data.source == 'landing'
+        && request.resource.data.status in ['new', 'unconfirmed']
+        && request.resource.data.confirmed == false
+        && request.resource.data.total is number
+        && request.resource.data.total > 0
+        && request.resource.data.total <= 10000000
+        && request.resource.data.customer is map
+        && request.resource.data.items is list
+        && !request.resource.data.keys().hasAny(['ship']);
+      allow read, update, delete: if isAdmin();
+    }
+
+    /* التتبع برقم الطلب: قراءة بالمعرّف فقط، بدون قائمة */
+    match /xw_track/{oid} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin()
+        && oid.matches('^(LP|XS)-[0-9]{5,12}$');
+    }
+
+    /* التتبع برقم الهاتف: المفتاح بصمة SHA-256 للرقم، قراءة بالمعرّف فقط بدون قائمة، والمالك وحده يكتب */
+    match /xw_trackp/{h} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin()
+        && h.matches('^[0-9a-f]{64}$');
+    }
+
+    /* ---- وكل ما عدا ذلك مغلق ---- */
+    match /{document=**} { allow read, write: if false; }
+  }
+}

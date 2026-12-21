@@ -1,5 +1,8 @@
 /api/cloudinary-sign  /.netlify/functions/cloudinary-sign  200
+/api/cloudinary-destroy  /.netlify/functions/cloudinary-destroy  200
 /api/zr  /.netlify/functions/zr  200
+/env.txt  /404.html  404!
+/firestore.rules  /404.html  404!
 /source.html  /404.html  404!
 /build.js  /404.html  404!
 /package.json  /404.html  404!
